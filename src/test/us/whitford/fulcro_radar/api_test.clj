@@ -78,7 +78,6 @@
   (testing "format-overview includes configuration section"
     (let [overview {:radar/mount {:running 1 :states ["#'app/config"]}
                     :radar/config {:http-port 3000
-                                   :database-paths {:main "/tmp/db"}
                                    :csrf-enabled? true}
                     :radar/entities []
                     :radar/references []
@@ -91,21 +90,6 @@
       (is (str/includes? output "Configuration"))
       (is (str/includes? output "HTTP port: 3000"))
       (is (str/includes? output "CSRF protection: enabled")))))
-
-(deftest format-overview-with-database-test
-  (testing "format-overview includes database info"
-    (let [overview {:radar/mount {:running 1 :states []}
-                    :radar/database {:main {:datoms 1000 :schema-attrs 50}}
-                    :radar/entities []
-                    :radar/references []
-                    :radar/enums []
-                    :radar/constraints {}
-                    :radar/forms []
-                    :radar/reports []
-                    :radar/issues []}
-          output (radar/format-overview overview)]
-      (is (str/includes? output "Database"))
-      (is (str/includes? output ":main")))))
 
 (deftest format-overview-with-issues-test
   (testing "format-overview shows issues section when present"
@@ -201,9 +185,7 @@
 
 (deftest config-keys-test
   (testing "config keys are defined"
-    (is (= ::radar/config radar/config-key))
-    (is (= ::radar/connections radar/connections-key))
-    (is (= ::radar/databases radar/databases-key))))
+    (is (= ::radar/config radar/config-key))))
 
 ;; =============================================================================
 ;; build-overview Tests (with mock env)
@@ -307,64 +289,7 @@
       (is (some #(str/includes? % "ref missing target") issues))
       (is (some #(str/includes? % "missing identities") issues)))))
 
-;; =============================================================================
-;; Custom db-info-fn and entity-count-fn Tests
-;; =============================================================================
 
-(deftest build-overview-with-custom-db-info-fn-test
-  (testing "build-overview uses custom db-info-fn"
-    (let [custom-db-info (fn [env]
-                           {:main {:datoms 5000 :tables 10}
-                            :audit {:datoms 1000 :tables 2}})
-          env {::radar/config {:ui-ns 'nonexistent.ns
-                               :db-info-fn custom-db-info}
-               ::attr/key->attribute {}}
-          overview (radar/build-overview env)]
-      (is (= {:main {:datoms 5000 :tables 10}
-              :audit {:datoms 1000 :tables 2}}
-             (:radar/database overview))))))
-
-(deftest build-overview-with-custom-entity-count-fn-test
-  (testing "build-overview uses custom entity-count-fn"
-    (let [custom-entity-count (fn [env attrs-info]
-                                {"user" 100
-                                 "order" 500})
-          user-id-attr {::attr/qualified-key :user/id
-                        ::attr/type :uuid
-                        ::attr/identity? true}
-          order-id-attr {::attr/qualified-key :order/id
-                         ::attr/type :uuid
-                         ::attr/identity? true}
-          env {::radar/config {:ui-ns 'nonexistent.ns
-                               :entity-count-fn custom-entity-count}
-               ::attr/key->attribute {:user/id user-id-attr
-                                      :order/id order-id-attr}}
-          overview (radar/build-overview env)]
-      (is (= {"user" 100 "order" 500}
-             (:radar/entity-counts overview))))))
-
-(deftest build-overview-with-custom-constraint-extractors-test
-  (testing "build-overview uses custom constraint extractors"
-    (let [;; Custom extractor for indexed attributes
-          indexed-extractor (fn [attr]
-                              (when (:indexed? attr)
-                                {:attr (::attr/qualified-key attr)
-                                 :index-type :btree}))
-          user-id-attr {::attr/qualified-key :user/id
-                        ::attr/type :uuid
-                        ::attr/identity? true}
-          user-email-attr {::attr/qualified-key :user/email
-                           ::attr/type :string
-                           :indexed? true  ;; Custom field
-                           ::attr/identities #{:user/id}}
-          env {::radar/config {:ui-ns 'nonexistent.ns
-                               :constraint-extractors {:indexed indexed-extractor}}
-               ::attr/key->attribute {:user/id user-id-attr
-                                      :user/email user-email-attr}}
-          overview (radar/build-overview env)
-          indexed-constraints (get-in overview [:radar/constraints :indexed])]
-      (is (seq indexed-constraints))
-      (is (= :user/email (:attr (first indexed-constraints)))))))
 
 ;; =============================================================================
 ;; Client State Atom Tests

@@ -6,9 +6,10 @@ A diagnostic library for Fulcro RAD applications that provides runtime introspec
 
 ## Features
 
+- **Database-agnostic** - Uses nested Pathom resolution to count entities via existing resolvers
+- **Zero-configuration** - Works out-of-the-box with any RAD database adapter
 - **Server-side diagnostics** via Pathom3 resolvers
 - **Client-side state gathering** for Fulcro applications
-- **Environment wrapper** for easy integration (similar to database adapters)
 - **Formatted text reports** optimized for AI consumption
 - **Structured data** for programmatic access
 
@@ -38,7 +39,9 @@ Add to your `deps.edn`:
   :start
   (let [env-middleware (-> (attr/wrap-env model/all-attributes)
                            (form/wrap-env save-middleware delete-middleware)
-                           ;; Add RADAR diagnostics
+                           ;; Your database adapter middleware here
+                           (db/wrap-env ...)
+                           ;; Add RADAR - that's it!
                            (radar/wrap-env {:ui-ns 'myapp.ui.root}))]
     (pathom3/new-processor config env-middleware []
                            [automatic-resolvers
@@ -59,7 +62,8 @@ Add to your `deps.edn`:
 (parser {} [:radar/entities
             :radar/references
             :radar/enums
-            :radar/constraints])
+            :radar/constraints
+            :radar/entity-counts])
 ```
 
 ### 3. (Optional) Send client state from frontend
@@ -75,19 +79,22 @@ Add to your `deps.edn`:
 (radar/log-diagnostic! app)
 ```
 
-## Report Sections
+## How It Works
 
-The diagnostic report includes:
+RADAR uses **nested Pathom resolution** to count entities. For each entity type with an identity attribute (e.g., `:account/id`), RADAR queries the corresponding `:entity/all` resolver (e.g., `:account/all`) and counts the results.
+
+This approach is completely database-agnostic - it works with Datalevin, Datomic, SQL, or any other database adapter that generates the standard RAD resolvers.
+
+## Report Sections
 
 | Section | Description |
 |---------|-------------|
 | **Mount** | Running mount states |
-| **Configuration** | HTTP port, database paths, CSRF status |
-| **Database** | Datom counts, schema attributes |
+| **Configuration** | HTTP port, CSRF status |
 | **Entities** | Entity types, field counts, ID types, record counts |
 | **Relationships** | Reference attributes between entities |
 | **Enums** | Enumerated attributes with allowed values |
-| **Constraints** | Required fields, unique constraints, native IDs |
+| **Constraints** | Required fields |
 | **Forms** | RAD forms with routes and attributes |
 | **Reports** | RAD reports with sources and columns |
 | **Client State** | Active forms, reports, routers, state machines |
@@ -105,15 +112,12 @@ The diagnostic report includes:
 
 ## Configuration
 - HTTP port: 3001
-- Database :main: data/main-db
 - CSRF protection: enabled
-
-## Database
-:main: 42 datoms, 23 schema attrs
 
 ## Entities
 - account: 8 fields, id=:account/id (:uuid), 2 records
 - item: 6 fields, id=:item/id (:uuid), 2 records
+- person: 5 fields, id=:person/id (:long), 2 records
 
 ## Relationships
 - :item/category -> :category/id (cardinality: :one)
@@ -123,8 +127,7 @@ The diagnostic report includes:
 - :account/permissions: [:read :write :execute] [many]
 
 ## Constraints
-Required: [:account/name :account/email]
-Unique: [:account/email]
+required: [:account/name :account/email]
 
 ## Forms (Server)
 - app.ui.root/AccountForm "Edit Account" /account
@@ -135,14 +138,11 @@ Unique: [:account/email]
   source: :account/all, pk: :account/id, columns: [:account/name :account/email]
 ```
 
-## Database Adapter Integration
-
-RADAR can integrate with database adapters to provide database-specific diagnostics. Pass connection information via the options map:
+## Configuration Options
 
 ```clojure
-(radar/wrap-env {:ui-ns 'myapp.ui.root
-                 :connections-fn (fn [env] (:connections env))
-                 :db-fn datalevin.core/db})
+(radar/wrap-env {:ui-ns 'myapp.ui.root           ;; UI namespace to scan for forms/reports
+                 :config-extractor custom-fn})   ;; Optional: custom config extraction
 ```
 
 ## License

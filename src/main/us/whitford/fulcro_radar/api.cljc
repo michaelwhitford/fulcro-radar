@@ -3,14 +3,19 @@
    Provides runtime introspection for troubleshooting.
    
    CLJ: Resolvers and mutations for server-side diagnostics
-   CLJS: Client state gathering and mutation to send to server"
+   CLJS: Client state gathering and mutation to send to server
+   
+   RADAR uses nested Pathom resolution to count entities via the existing
+   :entity/all resolvers, making it database-agnostic."
   (:require
    [com.fulcrologic.fulcro.components :as comp]
    [com.fulcrologic.rad.attributes :as attr]
    #?@(:clj [[com.wsscode.pathom3.connect.operation :as pco]
+             [com.wsscode.pathom3.interface.eql :as p.eql]
              [com.fulcrologic.rad.form-options :as fo]
              [com.fulcrologic.rad.report-options :as ro]
-             [mount.core :as mount]]
+             [mount.core :as mount]
+             [clojure.string :as str]]
        :cljs [[com.fulcrologic.fulcro.mutations :as m]
               [com.fulcrologic.fulcro.application :as app]
               [com.fulcrologic.fulcro.algorithms.form-state :as fs]
@@ -22,8 +27,6 @@
 ;; ================================================================================
 
 (def config-key ::config)
-(def connections-key ::connections)
-(def databases-key ::databases)
 
 ;; ================================================================================
 ;; CLJ: Server-side resolvers and mutations
@@ -34,23 +37,14 @@
      ;; Client state atom - stores last received client diagnostic data
      (defonce client-state-atom (atom nil))
 
-     (defn- get-db-info
-       "Extract database info from env using configured database adapter.
-        Expects env to have ::databases map with db values that support count operations."
-       [env]
-       (try
-         (let [config (get env config-key)
-               db-info-fn (:db-info-fn config)]
-           (when db-info-fn
-             (db-info-fn env)))
-         (catch Exception e {:error (ex-message e)})))
+     ;; ================================================================================
+     ;; Attribute Analysis
+     ;; ================================================================================
 
      (defn- analyze-attributes
        "Analyze attributes from env."
        [env]
-       (let [config (get env config-key)
-             constraint-extractors (:constraint-extractors config {})
-             key->attr (::attr/key->attribute env)
+       (let [key->attr (::attr/key->attribute env)
              attrs (vals key->attr)
              by-entity (group-by #(namespace (::attr/qualified-key %)) attrs)]
          {:count (count attrs)
@@ -76,19 +70,10 @@
                   :values (::attr/enumerated-values a)
                   :labels (::attr/enumerated-labels a)
                   :cardinality (or (::attr/cardinality a) :one)}))
-          ;; Validation constraints - use pluggable extractors for db-specific constraints
+          ;; Validation constraints
           :constraints
-          (merge
-           {:required (vec (for [a attrs :when (::attr/required? a)]
-                             (::attr/qualified-key a)))}
-           (reduce-kv
-            (fn [m constraint-name extractor-fn]
-              (let [results (vec (keep #(extractor-fn %) attrs))]
-                (if (seq results)
-                  (assoc m constraint-name results)
-                  m)))
-            {}
-            constraint-extractors))
+          {:required (vec (for [a attrs :when (::attr/required? a)]
+                            (::attr/qualified-key a)))}
           :issues
           (vec (concat
                 (for [a attrs
@@ -102,19 +87,59 @@
                                  (::attr/schema a))]
                   (str (::attr/qualified-key a) " - missing identities"))))}))
 
+     ;; ================================================================================
+     ;; Entity Counting via Pathom Resolution
+     ;; ================================================================================
+
+     (defn- all-key
+       "Convert an identity key to its :entity/all resolver output key.
+        e.g., :account/id -> :account/all"
+       [id-key]
+       (when id-key
+         (keyword (namespace id-key) "all")))
+
      (defn- count-entities
-       "Count entities per type using configured entity counter."
+       "Count entities per type using nested Pathom resolution.
+        Queries the :entity/all resolvers and counts results."
        [env attrs-info]
        (try
-         (let [config (get env config-key)
-               entity-count-fn (:entity-count-fn config)]
-           (when entity-count-fn
-             (entity-count-fn env attrs-info)))
+         (let [all-keys (vec (keep #(all-key (:id-key %)) (:entities attrs-info)))
+               ;; Use nested Pathom resolution to query all entity lists
+               results (p.eql/process env all-keys)]
+           (into {}
+                 (for [{:keys [name id-key]} (:entities attrs-info)
+                       :let [ak (all-key id-key)
+                             entities (get results ak)]]
+                   [name (when (sequential? entities) (count entities))])))
          (catch Exception _ nil)))
+
+     ;; ================================================================================
+     ;; Mount & Config Detection
+     ;; ================================================================================
 
      (defn- get-mount-info []
        {:running (count (mount/running-states))
         :states (vec (sort (mount/running-states)))})
+
+     (defn- get-config-info
+       "Extract configuration information from mounted config state."
+       [env]
+       (try
+         (let [radar-config (get env config-key)
+               config-extractor (:config-extractor radar-config)]
+           (if config-extractor
+             (config-extractor env)
+             ;; Auto-detect from mount states
+             (when-let [config-state (some #(when (re-find #"config$" %) %)
+                                           (mount/running-states))]
+               (let [config @(resolve (symbol (subs config-state 2)))]
+                 {:http-port (get-in config [:org.httpkit.server/config :port])
+                  :csrf-enabled? (get-in config [:ring.middleware/defaults-config :security :anti-forgery])}))))
+         (catch Exception _ nil)))
+
+     ;; ================================================================================
+     ;; UI Component Discovery
+     ;; ================================================================================
 
      (defn- get-ui-components
        "Discover RAD forms and reports from a UI namespace."
@@ -157,21 +182,9 @@
                 vec))
          (catch Exception _ [])))
 
-     (defn- get-config-info
-       "Extract configuration information from env or mounted config."
-       [env]
-       (try
-         (let [radar-config (get env config-key)
-               config-extractor (:config-extractor radar-config)]
-           (if config-extractor
-             (config-extractor env)
-             ;; Default: try to find config from mount states
-             (when-let [config-state (some #(when (re-find #"config$" %) %)
-                                           (mount/running-states))]
-               (let [config @(resolve (symbol (subs config-state 2)))]
-                 {:http-port (get-in config [:org.httpkit.server/config :port])
-                  :csrf-enabled? (get-in config [:ring.middleware/defaults-config :security :anti-forgery])}))))
-         (catch Exception _ nil)))
+     ;; ================================================================================
+     ;; Overview Building
+     ;; ================================================================================
 
      (defn build-overview
        "Build the diagnostic overview from Pathom env."
@@ -179,7 +192,6 @@
        (let [config (get env config-key {})
              ui-ns (get config :ui-ns 'app.ui.root)
              mount-info (get-mount-info)
-             db-info (get-db-info env)
              attrs-info (analyze-attributes env)
              entity-counts (count-entities env attrs-info)
              ui-components (get-ui-components ui-ns)
@@ -187,7 +199,6 @@
              forms (filter #(= :form (:type %)) ui-components)
              reports (filter #(= :report (:type %)) ui-components)]
          {:radar/mount mount-info
-          :radar/database db-info
           :radar/entities (:entities attrs-info)
           :radar/entity-counts entity-counts
           :radar/attr-count (:count attrs-info)
@@ -211,9 +222,13 @@
                (when (seq (:issues attrs-info))
                  (str ", " (count (:issues attrs-info)) " issues")))}))
 
+     ;; ================================================================================
+     ;; Report Formatting
+     ;; ================================================================================
+
      (defn format-overview
        "Format overview map as plain text for AI consumption."
-       [{:radar/keys [mount database entities entity-counts forms reports 
+       [{:radar/keys [mount entities entity-counts forms reports 
                       references enums constraints config issues client-state]}]
        (with-out-str
          (println "# RAD Diagnostic\n")
@@ -224,21 +239,8 @@
            (println "\n## Configuration")
            (when-let [port (:http-port config)]
              (println (format "- HTTP port: %d" port)))
-           (when-let [paths (:database-paths config)]
-             (doseq [[schema path] paths]
-               (println (format "- Database %s: %s" schema path))))
            (when (:csrf-enabled? config)
              (println "- CSRF protection: enabled")))
-         (when database
-           (println "\n## Database")
-           (if (:error database)
-             (println "Error:" (:error database))
-             (doseq [[schema info] database]
-               (if (:error info)
-                 (println (format "%s: %s" schema (:error info)))
-                 (println (format "%s: %s" schema 
-                                  (clojure.string/join ", " 
-                                                       (for [[k v] info] (str (name k) "=" v)))))))))
          (println "\n## Entities")
          (doseq [{:keys [name fields id-key id-type]} entities]
            (println (format "- %s: %d fields, id=%s (%s), %s records"
@@ -259,10 +261,7 @@
            (println "\n## Constraints")
            (doseq [[constraint-name constraint-values] (sort-by key constraints)
                    :when (seq constraint-values)]
-             (println (str (name constraint-name) ": " 
-                           (if (every? map? constraint-values)
-                             (mapv :attr constraint-values)
-                             (vec constraint-values))))))
+             (println (str (name constraint-name) ": " (vec constraint-values)))))
          (when (seq forms)
            (println "\n## Forms (Server)")
            (doseq [{:keys [name title route id-key attributes]} forms]
@@ -304,13 +303,16 @@
            (doseq [issue issues]
              (println "-" issue)))))
 
+     ;; ================================================================================
+     ;; Resolvers
+     ;; ================================================================================
+
      (pco/defresolver diagnostic-resolver
        "Resolver that provides RAD application diagnostics."
        [env _]
        {:com.wsscode.pathom3.connect.operation/output
         [:radar/overview
          :radar/mount
-         :radar/database
          :radar/entities
          :radar/entity-counts
          :radar/attr-count
@@ -349,12 +351,17 @@
      (defn wrap-env
        "Middleware to add RADAR configuration to the pathom environment.
         
-        Options map supports:
+        RADAR uses nested Pathom resolution to count entities via existing
+        :entity/all resolvers, making it completely database-agnostic.
+        
+        Usage:
+        ```clojure
+        (radar/wrap-env handler {:ui-ns 'myapp.ui.root})
+        ```
+        
+        Options:
         - :ui-ns - Symbol of UI namespace to scan for forms/reports (default: 'app.ui.root)
-        - :db-info-fn - Function (fn [env]) -> {:schema-key {:stat value ...}}
-        - :entity-count-fn - Function (fn [env attrs-info]) -> {\"entity-name\" count}
-        - :config-extractor - Function (fn [env]) -> {:http-port ... :database-paths ...}
-        - :constraint-extractors - Map of {:constraint-name (fn [attr]) -> value-or-nil}"
+        - :config-extractor - Optional: (fn [env]) -> {:http-port ... ...}"
        [handler options]
        (fn [env]
          (handler (assoc env config-key options))))))
