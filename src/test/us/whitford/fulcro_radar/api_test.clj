@@ -38,15 +38,15 @@
 
 (deftest format-overview-basic-test
   (testing "format-overview produces readable output"
-    (let [overview {:rad.diagnostic/mount {:running 3 :states ["a" "b" "c"]}
-                    :rad.diagnostic/entities [{:name "user" :fields 5 :id-key :user/id :id-type :uuid}]
-                    :rad.diagnostic/entity-counts {"user" 10}
-                    :rad.diagnostic/references [{:from :order/user :to :user/id :cardinality :one}]
-                    :rad.diagnostic/enums [{:attr :user/role :values #{:admin :user} :cardinality :one}]
-                    :rad.diagnostic/constraints {:required [:user/name :user/email]}
-                    :rad.diagnostic/forms []
-                    :rad.diagnostic/reports []
-                    :rad.diagnostic/issues []}
+    (let [overview {:radar/mount {:running 3 :states ["a" "b" "c"]}
+                    :radar/entities [{:name "user" :fields 5 :id-key :user/id :id-type :uuid}]
+                    :radar/entity-counts {"user" 10}
+                    :radar/references [{:from :order/user :to :user/id :cardinality :one}]
+                    :radar/enums [{:attr :user/role :values #{:admin :user} :cardinality :one}]
+                    :radar/constraints {:required [:user/name :user/email]}
+                    :radar/forms []
+                    :radar/reports []
+                    :radar/issues []}
           output (radar/format-overview overview)]
       (is (string? output))
       (is (str/includes? output "RAD Diagnostic"))
@@ -58,14 +58,14 @@
 
 (deftest format-overview-empty-sections-test
   (testing "format-overview handles minimal data gracefully"
-    (let [overview {:rad.diagnostic/mount {:running 0 :states []}
-                    :rad.diagnostic/entities []
-                    :rad.diagnostic/references []
-                    :rad.diagnostic/enums []
-                    :rad.diagnostic/constraints {}
-                    :rad.diagnostic/forms []
-                    :rad.diagnostic/reports []
-                    :rad.diagnostic/issues []}
+    (let [overview {:radar/mount {:running 0 :states []}
+                    :radar/entities []
+                    :radar/references []
+                    :radar/enums []
+                    :radar/constraints {}
+                    :radar/forms []
+                    :radar/reports []
+                    :radar/issues []}
           output (radar/format-overview overview)]
       (is (string? output))
       (is (str/includes? output "RAD Diagnostic"))
@@ -76,17 +76,17 @@
 
 (deftest format-overview-with-config-test
   (testing "format-overview includes configuration section"
-    (let [overview {:rad.diagnostic/mount {:running 1 :states ["#'app/config"]}
-                    :rad.diagnostic/config {:http-port 3000
-                                            :database-paths {:main "/tmp/db"}
-                                            :csrf-enabled? true}
-                    :rad.diagnostic/entities []
-                    :rad.diagnostic/references []
-                    :rad.diagnostic/enums []
-                    :rad.diagnostic/constraints {}
-                    :rad.diagnostic/forms []
-                    :rad.diagnostic/reports []
-                    :rad.diagnostic/issues []}
+    (let [overview {:radar/mount {:running 1 :states ["#'app/config"]}
+                    :radar/config {:http-port 3000
+                                   :database-paths {:main "/tmp/db"}
+                                   :csrf-enabled? true}
+                    :radar/entities []
+                    :radar/references []
+                    :radar/enums []
+                    :radar/constraints {}
+                    :radar/forms []
+                    :radar/reports []
+                    :radar/issues []}
           output (radar/format-overview overview)]
       (is (str/includes? output "Configuration"))
       (is (str/includes? output "HTTP port: 3000"))
@@ -94,30 +94,30 @@
 
 (deftest format-overview-with-database-test
   (testing "format-overview includes database info"
-    (let [overview {:rad.diagnostic/mount {:running 1 :states []}
-                    :rad.diagnostic/database {:main {:datoms 1000 :schema-attrs 50}}
-                    :rad.diagnostic/entities []
-                    :rad.diagnostic/references []
-                    :rad.diagnostic/enums []
-                    :rad.diagnostic/constraints {}
-                    :rad.diagnostic/forms []
-                    :rad.diagnostic/reports []
-                    :rad.diagnostic/issues []}
+    (let [overview {:radar/mount {:running 1 :states []}
+                    :radar/database {:main {:datoms 1000 :schema-attrs 50}}
+                    :radar/entities []
+                    :radar/references []
+                    :radar/enums []
+                    :radar/constraints {}
+                    :radar/forms []
+                    :radar/reports []
+                    :radar/issues []}
           output (radar/format-overview overview)]
       (is (str/includes? output "Database"))
       (is (str/includes? output ":main")))))
 
 (deftest format-overview-with-issues-test
   (testing "format-overview shows issues section when present"
-    (let [overview {:rad.diagnostic/mount {:running 1 :states []}
-                    :rad.diagnostic/entities []
-                    :rad.diagnostic/references []
-                    :rad.diagnostic/enums []
-                    :rad.diagnostic/constraints {}
-                    :rad.diagnostic/forms []
-                    :rad.diagnostic/reports []
-                    :rad.diagnostic/issues [":order/user - ref missing target"
-                                            ":product/category - missing identities"]}
+    (let [overview {:radar/mount {:running 1 :states []}
+                    :radar/entities []
+                    :radar/references []
+                    :radar/enums []
+                    :radar/constraints {}
+                    :radar/forms []
+                    :radar/reports []
+                    :radar/issues [":order/user - ref missing target"
+                                   ":product/category - missing identities"]}
           output (radar/format-overview overview)]
       (is (str/includes? output "Issues"))
       (is (str/includes? output "ref missing target"))
@@ -125,19 +125,19 @@
 
 (deftest format-overview-with-forms-test
   (testing "format-overview displays form information"
-    (let [overview {:rad.diagnostic/mount {:running 1 :states []}
-                    :rad.diagnostic/entities []
-                    :rad.diagnostic/references []
-                    :rad.diagnostic/enums []
-                    :rad.diagnostic/constraints {}
-                    :rad.diagnostic/forms [{:type :form
-                                            :name "app.ui/UserForm"
-                                            :title "Edit User"
-                                            :route "user"
-                                            :id-key :user/id
-                                            :attributes [:user/name :user/email]}]
-                    :rad.diagnostic/reports []
-                    :rad.diagnostic/issues []}
+    (let [overview {:radar/mount {:running 1 :states []}
+                    :radar/entities []
+                    :radar/references []
+                    :radar/enums []
+                    :radar/constraints {}
+                    :radar/forms [{:type :form
+                                   :name "app.ui/UserForm"
+                                   :title "Edit User"
+                                   :route "user"
+                                   :id-key :user/id
+                                   :attributes [:user/name :user/email]}]
+                    :radar/reports []
+                    :radar/issues []}
           output (radar/format-overview overview)]
       (is (str/includes? output "Forms"))
       (is (str/includes? output "UserForm"))
@@ -145,20 +145,20 @@
 
 (deftest format-overview-with-reports-test
   (testing "format-overview displays report information"
-    (let [overview {:rad.diagnostic/mount {:running 1 :states []}
-                    :rad.diagnostic/entities []
-                    :rad.diagnostic/references []
-                    :rad.diagnostic/enums []
-                    :rad.diagnostic/constraints {}
-                    :rad.diagnostic/forms []
-                    :rad.diagnostic/reports [{:type :report
-                                              :name "app.ui/UserList"
-                                              :title "All Users"
-                                              :route "users"
-                                              :source :user/all
-                                              :row-pk :user/id
-                                              :columns [:user/name :user/email]}]
-                    :rad.diagnostic/issues []}
+    (let [overview {:radar/mount {:running 1 :states []}
+                    :radar/entities []
+                    :radar/references []
+                    :radar/enums []
+                    :radar/constraints {}
+                    :radar/forms []
+                    :radar/reports [{:type :report
+                                     :name "app.ui/UserList"
+                                     :title "All Users"
+                                     :route "users"
+                                     :source :user/all
+                                     :row-pk :user/id
+                                     :columns [:user/name :user/email]}]
+                    :radar/issues []}
           output (radar/format-overview overview)]
       (is (str/includes? output "Reports"))
       (is (str/includes? output "UserList"))
@@ -166,24 +166,24 @@
 
 (deftest format-overview-with-client-state-test
   (testing "format-overview displays client state when present"
-    (let [overview {:rad.diagnostic/mount {:running 1 :states []}
-                    :rad.diagnostic/entities []
-                    :rad.diagnostic/references []
-                    :rad.diagnostic/enums []
-                    :rad.diagnostic/constraints {}
-                    :rad.diagnostic/forms []
-                    :rad.diagnostic/reports []
-                    :rad.diagnostic/issues []
-                    :rad.diagnostic/client-state {:received-at "2024-01-01"
-                                                  :active-remotes []
-                                                  :forms [{:ident [:user/id 1]
-                                                           :fields [:user/name]
-                                                           :dirty? true
-                                                           :complete? false}]
-                                                  :reports []
-                                                  :routers [{:router-id :main-router
-                                                             :current-route :user-list}]
-                                                  :state-machines []}}
+    (let [overview {:radar/mount {:running 1 :states []}
+                    :radar/entities []
+                    :radar/references []
+                    :radar/enums []
+                    :radar/constraints {}
+                    :radar/forms []
+                    :radar/reports []
+                    :radar/issues []
+                    :radar/client-state {:received-at "2024-01-01"
+                                         :active-remotes []
+                                         :forms [{:ident [:user/id 1]
+                                                  :fields [:user/name]
+                                                  :dirty? true
+                                                  :complete? false}]
+                                         :reports []
+                                         :routers [{:router-id :main-router
+                                                    :current-route :user-list}]
+                                         :state-machines []}}
           output (radar/format-overview overview)]
       (is (str/includes? output "Client State"))
       (is (str/includes? output "Active Forms"))
@@ -216,10 +216,10 @@
                ::attr/key->attribute {}}
           overview (radar/build-overview env)]
       (is (map? overview))
-      (is (contains? overview :rad.diagnostic/mount))
-      (is (contains? overview :rad.diagnostic/entities))
-      (is (contains? overview :rad.diagnostic/summary))
-      (is (string? (:rad.diagnostic/summary overview))))))
+      (is (contains? overview :radar/mount))
+      (is (contains? overview :radar/entities))
+      (is (contains? overview :radar/summary))
+      (is (string? (:radar/summary overview))))))
 
 (deftest build-overview-with-attributes-test
   (testing "build-overview analyzes attributes correctly"
@@ -258,27 +258,27 @@
                                       :order/user order-user-attr}}
           overview (radar/build-overview env)]
       ;; Check entities
-      (is (= 2 (count (:rad.diagnostic/entities overview))))
-      (let [user-entity (first (filter #(= "user" (:name %)) (:rad.diagnostic/entities overview)))]
+      (is (= 2 (count (:radar/entities overview))))
+      (let [user-entity (first (filter #(= "user" (:name %)) (:radar/entities overview)))]
         (is (= 4 (:fields user-entity)))
         (is (= :user/id (:id-key user-entity)))
         (is (= :uuid (:id-type user-entity))))
       ;; Check references
-      (is (= 1 (count (:rad.diagnostic/references overview))))
-      (let [ref (first (:rad.diagnostic/references overview))]
+      (is (= 1 (count (:radar/references overview))))
+      (let [ref (first (:radar/references overview))]
         (is (= :order/user (:from ref)))
         (is (= :user/id (:to ref))))
       ;; Check enums
-      (is (= 1 (count (:rad.diagnostic/enums overview))))
-      (let [enum (first (:rad.diagnostic/enums overview))]
+      (is (= 1 (count (:radar/enums overview))))
+      (let [enum (first (:radar/enums overview))]
         (is (= :user/role (:attr enum)))
         (is (= #{:admin :user :guest} (:values enum))))
       ;; Check constraints
-      (is (= 2 (count (get-in overview [:rad.diagnostic/constraints :required]))))
+      (is (= 2 (count (get-in overview [:radar/constraints :required]))))
       ;; Check summary
-      (is (string? (:rad.diagnostic/summary overview)))
-      (is (str/includes? (:rad.diagnostic/summary overview) "6 attrs"))
-      (is (str/includes? (:rad.diagnostic/summary overview) "2 entities")))))
+      (is (string? (:radar/summary overview)))
+      (is (str/includes? (:radar/summary overview) "6 attrs"))
+      (is (str/includes? (:radar/summary overview) "2 entities")))))
 
 (deftest build-overview-detects-issues-test
   (testing "build-overview detects attribute configuration issues"
@@ -302,7 +302,7 @@
                                       :order/customer broken-ref-attr
                                       :product/name missing-identities-attr}}
           overview (radar/build-overview env)
-          issues (:rad.diagnostic/issues overview)]
+          issues (:radar/issues overview)]
       (is (seq issues))
       (is (some #(str/includes? % "ref missing target") issues))
       (is (some #(str/includes? % "missing identities") issues)))))
@@ -322,7 +322,7 @@
           overview (radar/build-overview env)]
       (is (= {:main {:datoms 5000 :tables 10}
               :audit {:datoms 1000 :tables 2}}
-             (:rad.diagnostic/database overview))))))
+             (:radar/database overview))))))
 
 (deftest build-overview-with-custom-entity-count-fn-test
   (testing "build-overview uses custom entity-count-fn"
@@ -341,7 +341,7 @@
                                       :order/id order-id-attr}}
           overview (radar/build-overview env)]
       (is (= {"user" 100 "order" 500}
-             (:rad.diagnostic/entity-counts overview))))))
+             (:radar/entity-counts overview))))))
 
 (deftest build-overview-with-custom-constraint-extractors-test
   (testing "build-overview uses custom constraint extractors"
@@ -362,7 +362,7 @@
                ::attr/key->attribute {:user/id user-id-attr
                                       :user/email user-email-attr}}
           overview (radar/build-overview env)
-          indexed-constraints (get-in overview [:rad.diagnostic/constraints :indexed])]
+          indexed-constraints (get-in overview [:radar/constraints :indexed])]
       (is (seq indexed-constraints))
       (is (= :user/email (:attr (first indexed-constraints)))))))
 

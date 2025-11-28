@@ -50,16 +50,16 @@ Add to your `deps.edn`:
 
 ```clojure
 ;; Get formatted text report (good for AI assistants)
-(parser {} [:rad.diagnostic/report])
+(parser {} [:radar/report])
 
 ;; Get structured overview data
-(parser {} [:rad.diagnostic/overview])
+(parser {} [:radar/overview])
 
 ;; Get specific sections
-(parser {} [:rad.diagnostic/entities
-            :rad.diagnostic/references
-            :rad.diagnostic/enums
-            :rad.diagnostic/constraints])
+(parser {} [:radar/entities
+            :radar/references
+            :radar/enums
+            :radar/constraints])
 ```
 
 ### 3. (Optional) Send client state from frontend

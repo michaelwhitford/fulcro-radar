@@ -186,19 +186,19 @@
              config-info (get-config-info env)
              forms (filter #(= :form (:type %)) ui-components)
              reports (filter #(= :report (:type %)) ui-components)]
-         {:rad.diagnostic/mount mount-info
-          :rad.diagnostic/database db-info
-          :rad.diagnostic/entities (:entities attrs-info)
-          :rad.diagnostic/entity-counts entity-counts
-          :rad.diagnostic/attr-count (:count attrs-info)
-          :rad.diagnostic/references (:references attrs-info)
-          :rad.diagnostic/enums (:enums attrs-info)
-          :rad.diagnostic/constraints (:constraints attrs-info)
-          :rad.diagnostic/config config-info
-          :rad.diagnostic/issues (:issues attrs-info)
-          :rad.diagnostic/forms forms
-          :rad.diagnostic/reports reports
-          :rad.diagnostic/summary
+         {:radar/mount mount-info
+          :radar/database db-info
+          :radar/entities (:entities attrs-info)
+          :radar/entity-counts entity-counts
+          :radar/attr-count (:count attrs-info)
+          :radar/references (:references attrs-info)
+          :radar/enums (:enums attrs-info)
+          :radar/constraints (:constraints attrs-info)
+          :radar/config config-info
+          :radar/issues (:issues attrs-info)
+          :radar/forms forms
+          :radar/reports reports
+          :radar/summary
           (str "Mount: " (:running mount-info) " states, "
                (:count attrs-info) " attrs, "
                (count (:entities attrs-info)) " entities, "
@@ -213,8 +213,8 @@
 
      (defn format-overview
        "Format overview map as plain text for AI consumption."
-       [{:rad.diagnostic/keys [mount database entities entity-counts forms reports 
-                               references enums constraints config issues client-state]}]
+       [{:radar/keys [mount database entities entity-counts forms reports 
+                      references enums constraints config issues client-state]}]
        (with-out-str
          (println "# RAD Diagnostic\n")
          (println "## Mount:" (:running mount) "running")
@@ -308,39 +308,39 @@
        "Resolver that provides RAD application diagnostics."
        [env _]
        {:com.wsscode.pathom3.connect.operation/output
-        [:rad.diagnostic/overview
-         :rad.diagnostic/mount
-         :rad.diagnostic/database
-         :rad.diagnostic/entities
-         :rad.diagnostic/entity-counts
-         :rad.diagnostic/attr-count
-         :rad.diagnostic/references
-         :rad.diagnostic/enums
-         :rad.diagnostic/constraints
-         :rad.diagnostic/config
-         :rad.diagnostic/forms
-         :rad.diagnostic/reports
-         :rad.diagnostic/issues
-         :rad.diagnostic/summary
-         :rad.diagnostic/report]}
+        [:radar/overview
+         :radar/mount
+         :radar/database
+         :radar/entities
+         :radar/entity-counts
+         :radar/attr-count
+         :radar/references
+         :radar/enums
+         :radar/constraints
+         :radar/config
+         :radar/forms
+         :radar/reports
+         :radar/issues
+         :radar/summary
+         :radar/report]}
        (let [overview (build-overview env)
-             overview-with-client (assoc overview :rad.diagnostic/client-state @client-state-atom)]
+             overview-with-client (assoc overview :radar/client-state @client-state-atom)]
          (assoc overview-with-client
-                :rad.diagnostic/report (format-overview overview-with-client)
-                :rad.diagnostic/overview overview-with-client)))
+                :radar/report (format-overview overview-with-client)
+                :radar/overview overview-with-client)))
 
      (pco/defmutation submit-client-diagnostic
        "Mutation to receive client-side diagnostic data from the frontend."
        [{:keys [state-summary forms reports router active-remotes timestamp] :as params}]
-       {:com.wsscode.pathom3.connect.operation/output [:rad.diagnostic/client-received?]}
+       {:com.wsscode.pathom3.connect.operation/output [:radar/client-received?]}
        (reset! client-state-atom (assoc params :received-at (java.util.Date.)))
-       {:rad.diagnostic/client-received? true})
+       {:radar/client-received? true})
 
      (pco/defresolver client-state-resolver
        "Resolver that returns the last received client state."
        [_ _]
-       {:com.wsscode.pathom3.connect.operation/output [:rad.diagnostic/client-state]}
-       {:rad.diagnostic/client-state @client-state-atom})
+       {:com.wsscode.pathom3.connect.operation/output [:radar/client-state]}
+       {:radar/client-state @client-state-atom})
 
      (def resolvers 
        "Vector of all RADAR resolvers to include in your Pathom processor."
