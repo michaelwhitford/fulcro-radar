@@ -1,0 +1,21 @@
+{:paths ["src/main"]
+
+ :deps {org.clojure/clojure {:mvn/version "1.12.0"}
+        com.fulcrologic/fulcro {:mvn/version "3.8.6"}
+        com.fulcrologic/fulcro-rad {:mvn/version "1.6.18"}
+        com.wsscode/pathom3 {:mvn/version "2025.01.16-alpha"}
+        mount/mount {:mvn/version "0.1.23"}
+        com.taoensso/timbre {:mvn/version "6.8.0"}}
+
+ :aliases
+ {:dev {:extra-paths ["src/dev"]
+        :extra-deps {nrepl/nrepl {:mvn/version "1.5.1"}
+                     cider/cider-nrepl {:mvn/version "0.58.0"}}}
+
+  :test {:extra-paths ["src/test"]
+         :extra-deps {lambdaisland/kaocha {:mvn/version "1.91.1392"}}}
+
+  :run-tests {:main-opts ["-m" "kaocha.runner"]}
+
+  :outdated {:deps {com.github.liquidz/antq {:mvn/version "RELEASE"}}
+             :main-opts ["-m" "antq.core"]}}}

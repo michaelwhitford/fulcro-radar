@@ -1,0 +1,9 @@
+.calva
+.lsp
+.cpcache
+.clj-kondo
+.nrepl-port
+target/
+node_modules/
+*.class
+*.jar
