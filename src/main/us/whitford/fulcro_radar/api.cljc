@@ -1,20 +1,22 @@
 (ns us.whitford.fulcro-radar.api
   "Pathom resolver for RAD application diagnostics.
    Provides runtime introspection for troubleshooting.
-   
+
    CLJ: Resolvers and mutations for server-side diagnostics
    CLJS: Client state gathering and mutation to send to server
-   
-   RADAR uses nested Pathom resolution to count entities via the existing
-   :entity/all resolvers, making it database-agnostic."
+
+   RADAR discovers available resolvers from the Pathom index at runtime,
+   making it completely database-agnostic."
   (:require
    [com.fulcrologic.fulcro.components :as comp]
    [com.fulcrologic.rad.attributes :as attr]
    #?@(:clj [[com.wsscode.pathom3.connect.operation :as pco]
+             [com.wsscode.pathom3.connect.indexes :as pci]
              [com.wsscode.pathom3.interface.eql :as p.eql]
              [com.fulcrologic.rad.form-options :as fo]
              [com.fulcrologic.rad.report-options :as ro]
              [mount.core :as mount]
+             [clojure.pprint]
              [clojure.string :as str]]
        :cljs [[com.fulcrologic.fulcro.mutations :as m]
               [com.fulcrologic.fulcro.application :as app]
@@ -45,7 +47,11 @@
        "Analyze attributes from env."
        [env]
        (let [key->attr (::attr/key->attribute env)
-             attrs (vals key->attr)
+             ;; Filter out nil keys and attrs without qualified-keys
+             attrs (->> key->attr
+                       (remove (fn [[k v]] (nil? k)))
+                       (map second)
+                       (filter ::attr/qualified-key))
              by-entity (group-by #(namespace (::attr/qualified-key %)) attrs)]
          {:count (count attrs)
           :entities
@@ -91,6 +97,17 @@
      ;; Entity Counting via Pathom Resolution
      ;; ================================================================================
 
+     (defn- find-available-all-keys
+       "Scan the Pathom index for :entity/all resolver keys.
+        Returns a set of keys ending in '/all' (e.g., #{:account/all :person/all})."
+       [env]
+       (let [index-oir (:com.wsscode.pathom3.connect.indexes/index-oir env)]
+         (when index-oir
+           (->> (keys index-oir)
+                (filter #(and (keyword? %)
+                             (= "all" (name %))))
+                (into #{})))))
+
      (defn- all-key
        "Convert an identity key to its :entity/all resolver output key.
         e.g., :account/id -> :account/all"
@@ -99,18 +116,29 @@
          (keyword (namespace id-key) "all")))
 
      (defn- count-entities
-       "Count entities per type using nested Pathom resolution.
-        Queries the :entity/all resolvers and counts results."
+       "Count entities by querying :entity/all resolvers found in the Pathom index.
+        Returns nil counts for entities without matching resolvers."
        [env attrs-info]
        (try
-         (let [all-keys (vec (keep #(all-key (:id-key %)) (:entities attrs-info)))
-               ;; Use nested Pathom resolution to query all entity lists
-               results (p.eql/process env all-keys)]
-           (into {}
-                 (for [{:keys [name id-key]} (:entities attrs-info)
-                       :let [ak (all-key id-key)
-                             entities (get results ak)]]
-                   [name (when (sequential? entities) (count entities))])))
+         (let [available-all-keys (find-available-all-keys env)
+               ;; Only query /all keys that exist in the index
+               all-keys (vec (keep (fn [{:keys [id-key]}]
+                                    (let [ak (all-key id-key)]
+                                      (when (contains? available-all-keys ak)
+                                        ak)))
+                                  (:entities attrs-info)))]
+           (if (seq all-keys)
+             ;; Query available /all resolvers and count results
+             (let [results (p.eql/process env all-keys)]
+               (into {}
+                     (for [{:keys [name id-key]} (:entities attrs-info)
+                           :let [ak (all-key id-key)
+                                 entities (get results ak)]]
+                       [name (when (sequential? entities) (count entities))])))
+             ;; No /all resolvers found - return nil counts
+             (into {}
+                   (for [{:keys [name]} (:entities attrs-info)]
+                     [name nil]))))
          (catch Exception _ nil)))
 
      ;; ================================================================================
@@ -141,12 +169,25 @@
      ;; UI Component Discovery
      ;; ================================================================================
 
-     (defn- get-ui-components
-       "Discover RAD forms and reports from a UI namespace."
+     (defn- find-ui-namespaces
+       "Find all namespaces under a given UI namespace prefix.
+        E.g., 'myapp.ui.root -> finds myapp.ui.* namespaces"
        [ui-ns]
        (try
-         (require ui-ns)
-         (let [publics (ns-publics ui-ns)
+         (let [ui-ns-str (str ui-ns)
+               ui-prefix (subs ui-ns-str 0 (str/last-index-of ui-ns-str "."))]
+           (->> (all-ns)
+                (map ns-name)
+                (filter #(str/starts-with? (str %) ui-prefix))
+                (into [])))
+         (catch Exception _ [ui-ns])))
+
+     (defn- get-ui-components
+       "Discover RAD forms and reports from UI namespaces.
+        Scans the provided ui-ns and all related namespaces under the same prefix."
+       [ui-ns]
+       (try
+         (let [ui-namespaces (find-ui-namespaces ui-ns)
                analyze-component (fn [v]
                                    (when (var? v)
                                      (let [component (var-get v)
@@ -176,8 +217,15 @@
                                            {:type :component
                                             :name (str (symbol v))
                                             :query (try (comp/get-query component) (catch Exception _ nil))})))))]
-           (->> (vals publics)
-                (keep analyze-component)
+           ;; Scan all UI namespaces
+           (->> ui-namespaces
+                (mapcat (fn [ns-sym]
+                          (try
+                            (require ns-sym)
+                            (->> (ns-publics ns-sym)
+                                 vals
+                                 (keep analyze-component))
+                            (catch Exception _ []))))
                 (sort-by :name)
                 vec))
          (catch Exception _ [])))
@@ -228,7 +276,7 @@
 
      (defn format-overview
        "Format overview map as plain text for AI consumption."
-       [{:radar/keys [mount entities entity-counts forms reports 
+       [{:radar/keys [mount entities entity-counts forms reports
                       references enums constraints config issues client-state]}]
        (with-out-str
          (println "# RAD Diagnostic\n")
@@ -253,8 +301,8 @@
          (when (seq enums)
            (println "\n## Enums")
            (doseq [{:keys [attr values cardinality]} enums]
-             (println (format "- %s: %s%s" 
-                              attr 
+             (println (format "- %s: %s%s"
+                              attr
                               (vec values)
                               (if (= :many cardinality) " [many]" "")))))
          (when (and constraints (some seq (vals constraints)))
@@ -280,7 +328,7 @@
              (when (seq client-forms)
                (println "\n### Active Forms")
                (doseq [{:keys [ident fields dirty? complete?]} client-forms]
-                 (println (format "- %s dirty=%s complete=%s fields=%s" 
+                 (println (format "- %s dirty=%s complete=%s fields=%s"
                                   ident dirty? complete? (vec fields))))))
            (when-let [client-reports (:reports client-state)]
              (when (seq client-reports)
@@ -344,24 +392,129 @@
        {:com.wsscode.pathom3.connect.operation/output [:radar/client-state]}
        {:radar/client-state @client-state-atom})
 
-     (def resolvers 
+     (defn- flatten-eql-output
+       "Flatten nested EQL output to just the top-level attribute keys.
+        For root resolvers, returns just the top-level key.
+        For entity resolvers, returns all direct output keys."
+       [output root?]
+       (if root?
+         ;; For root resolvers, just get the top-level keys
+         (vec (keep #(cond
+                       (keyword? %) %
+                       (map? %) (first (keys %))
+                       :else nil)
+                    output))
+         ;; For entity/derived resolvers, get all keyword outputs
+         (vec (distinct
+                (mapcat (fn [item]
+                          (cond
+                            (keyword? item) [item]
+                            (map? item) (keys item)
+                            :else []))
+                        output)))))
+
+     (defn- extract-resolver-info
+       "Extract useful troubleshooting info from a resolver."
+       [resolver]
+       (try
+         (let [config (:config resolver)
+               op-name (get config :com.wsscode.pathom3.connect.operation/op-name)
+               input (get config :com.wsscode.pathom3.connect.operation/input [])
+               output (get config :com.wsscode.pathom3.connect.operation/output [])
+               root? (empty? input)
+               resolver-type (cond
+                               root? :root
+                               (and (= 1 (count input))
+                                    (some-> (first input) str (str/ends-with? "/id"))) :entity
+                               :else :derived)]
+           {:name (str op-name)
+            :input (vec input)
+            :output (flatten-eql-output output root?)
+            :type resolver-type})
+         (catch Exception _ nil)))
+
+     (defn- extract-mutation-info
+       "Extract useful troubleshooting info from a mutation."
+       [mutation]
+       (try
+         (let [config (:config mutation)
+               op-name (get config :com.wsscode.pathom3.connect.operation/op-name)
+               ;; Try params first, fall back to inferred-params
+               params (or (not-empty (get config :com.wsscode.pathom3.connect.operation/params))
+                          (get config :com.wsscode.pathom3.connect.operation/inferred-params)
+                          [])
+               output (get config :com.wsscode.pathom3.connect.operation/output [])]
+           {:name (str op-name)
+            :params (vec params)
+            :output (flatten-eql-output output true)})
+         (catch Exception _ nil)))
+
+     (defn- introspect-env
+       "Extract resolver, mutation, and capability information from the Pathom environment.
+        Returns a map with:
+        - :resolvers - grouped by type (:root, :entity, :derived) with inputs/outputs
+        - :mutations - list of mutations with params/outputs
+        - :capabilities - what middleware/features are active
+        - :counts - summary counts"
+       [env]
+       (try
+         (let [index-resolvers (get env :com.wsscode.pathom3.connect.indexes/index-resolvers {})
+               index-mutations (get env :com.wsscode.pathom3.connect.indexes/index-mutations {})
+               all-resolvers (vals index-resolvers)
+               all-mutations (vals index-mutations)
+               resolver-infos (->> all-resolvers
+                                   (keep extract-resolver-info)
+                                   (sort-by :name))
+               mutation-infos (->> all-mutations
+                                   (keep extract-mutation-info)
+                                   (sort-by :name)
+                                   vec)
+               by-type (group-by :type resolver-infos)
+               ;; Remove :type from individual entries since they're grouped
+               clean-resolver (fn [r] (dissoc r :type))]
+           {:resolvers
+            {:root (vec (map clean-resolver (:root by-type)))
+             :entity (vec (map clean-resolver (:entity by-type)))
+             :derived (vec (map clean-resolver (:derived by-type)))}
+            :mutations mutation-infos
+            :capabilities
+            {:parser (boolean (:parser env))
+             :config (boolean (:config env))
+             :datomic (boolean (get env :com.fulcrologic.rad.database-adapters.datomic/connections))
+             :blob-stores (boolean (get env :com.fulcrologic.rad.blob/permanent-stores))}
+            :counts
+            {:resolvers (count all-resolvers)
+             :root (count (:root by-type))
+             :entity (count (:entity by-type))
+             :derived (count (:derived by-type))
+             :mutations (count all-mutations)
+             :attributes (count (keys (get env :com.fulcrologic.rad.attributes/key->attribute)))}})
+         (catch Exception e
+           {:error (str "Error introspecting env: " (.getMessage e))})))
+
+     (pco/defresolver pathom-env-resolver
+       "Resolver that returns Pathom environment info for troubleshooting.
+        Returns resolver details (inputs/outputs) grouped by type, plus capability flags.
+        Useful for debugging resolution issues - shows how attributes can be resolved."
+       [env _]
+       {:com.wsscode.pathom3.connect.operation/output [:radar/pathom-env]}
+       {:radar/pathom-env (introspect-env env)})
+
+     (def resolvers
        "Vector of all RADAR resolvers to include in your Pathom processor."
-       [diagnostic-resolver client-state-resolver submit-client-diagnostic])
+       [diagnostic-resolver client-state-resolver submit-client-diagnostic pathom-env-resolver])
 
      (defn wrap-env
        "Middleware to add RADAR configuration to the pathom environment.
-        
-        RADAR uses nested Pathom resolution to count entities via existing
-        :entity/all resolvers, making it completely database-agnostic.
-        
+
         Usage:
         ```clojure
         (radar/wrap-env handler {:ui-ns 'myapp.ui.root})
         ```
-        
+
         Options:
-        - :ui-ns - Symbol of UI namespace to scan for forms/reports (default: 'app.ui.root)
-        - :config-extractor - Optional: (fn [env]) -> {:http-port ... ...}"
+        - :ui-ns - Symbol of UI namespace to scan for forms/reports
+        - :config-extractor - Optional fn to extract config info from env"
        [handler options]
        (fn [env]
          (handler (assoc env config-key options))))))

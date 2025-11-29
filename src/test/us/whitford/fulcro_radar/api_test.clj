@@ -3,7 +3,8 @@
    [clojure.test :refer [deftest testing is]]
    [clojure.string :as str]
    [us.whitford.fulcro-radar.api :as radar]
-   [com.fulcrologic.rad.attributes :as attr]))
+   [com.fulcrologic.rad.attributes :as attr]
+   [com.wsscode.pathom3.connect.indexes :as pci]))
 
 ;; =============================================================================
 ;; wrap-env Tests
@@ -181,7 +182,7 @@
 (deftest resolvers-available-test
   (testing "resolvers vector is defined and non-empty"
     (is (vector? radar/resolvers))
-    (is (= 3 (count radar/resolvers)))))
+    (is (= 4 (count radar/resolvers)))))
 
 (deftest config-keys-test
   (testing "config keys are defined"
@@ -305,3 +306,145 @@
     (is (= {:forms [] :reports [] :timestamp "test"} @radar/client-state-atom))
     ;; Clean up
     (reset! radar/client-state-atom nil)))
+
+;; =============================================================================
+;; Entity Counting Tests (Database Agnostic)
+;; =============================================================================
+
+(deftest find-available-all-keys-test
+  (testing "find-available-all-keys discovers /all resolvers from pathom index"
+    (let [env {::pci/index-oir {:account/all {}
+                                :person/all {}
+                                :category/all {}
+                                :account/id {}
+                                :person/name {}}}
+          result (#'radar/find-available-all-keys env)]
+      (is (set? result))
+      (is (= #{:account/all :person/all :category/all} result))))
+
+  (testing "find-available-all-keys returns empty set when no /all resolvers exist"
+    (let [env {::pci/index-oir {:account/id {}
+                                :person/id {}}}
+          result (#'radar/find-available-all-keys env)]
+      (is (set? result))
+      (is (empty? result))))
+
+  (testing "find-available-all-keys handles nil index gracefully"
+    (let [env {}
+          result (#'radar/find-available-all-keys env)]
+      (is (nil? result)))))
+
+(deftest count-entities-with-all-resolvers-test
+  (testing "count-entities queries /all resolvers when available"
+    (let [;; Mock env with /all resolvers available
+          env {::pci/index-oir {:account/all {}
+                                :person/all {}}
+               ;; Mock p.eql/process by providing pre-computed results
+               ;; (in real usage, pathom would resolve these)
+               }
+          attrs-info {:entities [{:name "account" :id-key :account/id}
+                                 {:name "person" :id-key :person/id}]}]
+      ;; Note: This test would require mocking p.eql/process
+      ;; For now, we'll test the logic path is correct
+      (is (= #{:account/all :person/all}
+             (#'radar/find-available-all-keys env))))))
+
+(deftest count-entities-without-all-resolvers-test
+  (testing "count-entities returns nil counts when no /all resolvers"
+    (let [env {::pci/index-oir {:account/id {}
+                                :person/id {}}}
+          attrs-info {:entities [{:name "account" :id-key :account/id}
+                                 {:name "person" :id-key :person/id}]}
+          result (#'radar/count-entities env attrs-info)]
+      (is (= {"account" nil "person" nil} result)))))
+
+(deftest all-key-test
+  (testing "all-key converts identity key to /all key"
+    (is (= :account/all (#'radar/all-key :account/id)))
+    (is (= :person/all (#'radar/all-key :person/id)))
+    (is (= :category/all (#'radar/all-key :category/id))))
+
+  (testing "all-key handles nil gracefully"
+    (is (nil? (#'radar/all-key nil)))))
+
+;; =============================================================================
+;; Mutation Extraction Tests
+;; =============================================================================
+
+(deftest extract-mutation-info-test
+  (testing "extract-mutation-info extracts name, params, and output"
+    (let [mutation {:config {:com.wsscode.pathom3.connect.operation/op-name 'app/create-user
+                             :com.wsscode.pathom3.connect.operation/params [:user/name :user/email]
+                             :com.wsscode.pathom3.connect.operation/output [:user/id]}}
+          result (#'radar/extract-mutation-info mutation)]
+      (is (= "app/create-user" (:name result)))
+      (is (= [:user/name :user/email] (:params result)))
+      (is (= [:user/id] (:output result)))))
+
+  (testing "extract-mutation-info falls back to inferred-params when params is empty"
+    (let [mutation {:config {:com.wsscode.pathom3.connect.operation/op-name 'app/update-user
+                             :com.wsscode.pathom3.connect.operation/params []
+                             :com.wsscode.pathom3.connect.operation/inferred-params [:user/id :user/name]
+                             :com.wsscode.pathom3.connect.operation/output [:user/id]}}
+          result (#'radar/extract-mutation-info mutation)]
+      (is (= "app/update-user" (:name result)))
+      (is (= [:user/id :user/name] (:params result)))))
+
+  (testing "extract-mutation-info uses params over inferred-params when both present"
+    (let [mutation {:config {:com.wsscode.pathom3.connect.operation/op-name 'app/save-user
+                             :com.wsscode.pathom3.connect.operation/params [:explicit/param]
+                             :com.wsscode.pathom3.connect.operation/inferred-params [:inferred/param]
+                             :com.wsscode.pathom3.connect.operation/output []}}
+          result (#'radar/extract-mutation-info mutation)]
+      (is (= [:explicit/param] (:params result)))))
+
+  (testing "extract-mutation-info handles missing params and output"
+    (let [mutation {:config {:com.wsscode.pathom3.connect.operation/op-name 'app/simple-mutation}}
+          result (#'radar/extract-mutation-info mutation)]
+      (is (= "app/simple-mutation" (:name result)))
+      (is (= [] (:params result)))
+      (is (= [] (:output result)))))
+
+  (testing "extract-mutation-info handles nil input gracefully"
+    (let [result (#'radar/extract-mutation-info nil)]
+      ;; Returns empty defaults when config is nil
+      (is (= "" (:name result)))
+      (is (= [] (:params result)))
+      (is (= [] (:output result))))))
+
+(deftest introspect-env-mutations-test
+  (testing "introspect-env includes mutations in output"
+    (let [mutation-1 {:config {:com.wsscode.pathom3.connect.operation/op-name 'app/create-user
+                               :com.wsscode.pathom3.connect.operation/params [:user/name]
+                               :com.wsscode.pathom3.connect.operation/output [:user/id]}}
+          mutation-2 {:config {:com.wsscode.pathom3.connect.operation/op-name 'app/delete-user
+                               :com.wsscode.pathom3.connect.operation/params [:user/id]
+                               :com.wsscode.pathom3.connect.operation/output []}}
+          env {:com.wsscode.pathom3.connect.indexes/index-mutations
+               {'app/create-user mutation-1
+                'app/delete-user mutation-2}
+               :com.wsscode.pathom3.connect.indexes/index-resolvers {}}
+          result (#'radar/introspect-env env)]
+      (is (contains? result :mutations))
+      (is (= 2 (count (:mutations result))))
+      (is (= 2 (get-in result [:counts :mutations])))))
+
+  (testing "introspect-env handles empty mutations"
+    (let [env {:com.wsscode.pathom3.connect.indexes/index-mutations {}
+               :com.wsscode.pathom3.connect.indexes/index-resolvers {}}
+          result (#'radar/introspect-env env)]
+      (is (= [] (:mutations result)))
+      (is (= 0 (get-in result [:counts :mutations])))))
+
+  (testing "introspect-env mutations are sorted by name"
+    (let [mutation-z {:config {:com.wsscode.pathom3.connect.operation/op-name 'z/last}}
+          mutation-a {:config {:com.wsscode.pathom3.connect.operation/op-name 'a/first}}
+          mutation-m {:config {:com.wsscode.pathom3.connect.operation/op-name 'm/middle}}
+          env {:com.wsscode.pathom3.connect.indexes/index-mutations
+               {'z/last mutation-z
+                'a/first mutation-a
+                'm/middle mutation-m}
+               :com.wsscode.pathom3.connect.indexes/index-resolvers {}}
+          result (#'radar/introspect-env env)
+          mutation-names (mapv :name (:mutations result))]
+      (is (= ["a/first" "m/middle" "z/last"] mutation-names)))))

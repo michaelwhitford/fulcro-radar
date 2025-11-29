@@ -3,11 +3,15 @@
 ## Unreleased
 
 ### Changed
-- **Database-agnostic entity counting** - RADAR now uses nested Pathom resolution to count entities via existing `:entity/all` resolvers, removing all database-specific dependencies
-- Renamed query keys from `:rad.diagnostic/*` to `:radar/*` (e.g., `:radar/report`, `:radar/overview`, `:radar/entities`)
-- Simplified `wrap-env` options - only `:ui-ns` and optional `:config-extractor` needed
+- **Simplified entity counting** - RADAR scans for `:entity/all` keys in the Pathom index
+  - Returns `nil` counts when no `/all` resolvers found
+  - No specific resolvers required
+- Renamed query keys from `:rad.diagnostic/*` to `:radar/*`
+- Simplified `wrap-env` options - `:ui-ns` and optional `:config-extractor`
+
+### Added
+- `find-available-all-keys` - scans index for `/all` patterns
 
 ### Removed
-- Removed `datalevin.clj` namespace - no longer needed
-- Removed all database-specific detection code
-- Removed `:radar/database` output (use `:radar/entity-counts` instead)
+- Removed all database-specific code
+- Removed count resolver and collection resolver scanning (simplified to just `/all`)

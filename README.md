@@ -64,7 +64,17 @@ Add to your `deps.edn`:
             :radar/enums
             :radar/constraints
             :radar/entity-counts])
+
+;; Introspect the Pathom environment (useful for debugging)
+(parser {} [:radar/pathom-env])
 ```
+
+The `:radar/pathom-env` resolver returns environment introspection data:
+- `:env-keys` - All keys present in the Pathom environment
+- `:index-oir-keys` - Resolver output keys (what data is queryable)
+- `:index-resolver-keys` - Resolver names
+- `:attr-keys` - RAD attribute keys
+- `:has-parser?`, `:has-config?` - Environment feature flags
 
 ### 3. (Optional) Send client state from frontend
 
@@ -81,9 +91,9 @@ Add to your `deps.edn`:
 
 ## How It Works
 
-RADAR uses **nested Pathom resolution** to count entities. For each entity type with an identity attribute (e.g., `:account/id`), RADAR queries the corresponding `:entity/all` resolver (e.g., `:account/all`) and counts the results.
+RADAR scans the **Pathom index** for `:entity/all` resolver keys. If found, it queries them and counts the results. Otherwise, returns `nil` counts.
 
-This approach is completely database-agnostic - it works with Datalevin, Datomic, SQL, or any other database adapter that generates the standard RAD resolvers.
+No specific resolvers are required - works with whatever you have!
 
 ## Report Sections
 
@@ -141,9 +151,13 @@ required: [:account/name :account/email]
 ## Configuration Options
 
 ```clojure
-(radar/wrap-env {:ui-ns 'myapp.ui.root           ;; UI namespace to scan for forms/reports
-                 :config-extractor custom-fn})   ;; Optional: custom config extraction
+(radar/wrap-env handler
+  {:ui-ns 'myapp.ui.root        ;; UI namespace to scan for forms/reports
+   :config-extractor custom-fn  ;; Optional: custom config extraction
+   })
 ```
+
+
 
 ## License
 
