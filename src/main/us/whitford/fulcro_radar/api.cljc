@@ -56,11 +56,13 @@
          {:count (count attrs)
           :entities
           (vec (for [[entity-ns entity-attrs] by-entity
-                     :let [id-attr (first (filter ::attr/identity? entity-attrs))]]
+                     :let [id-attr (first (filter ::attr/identity? entity-attrs))
+                           attr-keys (mapv ::attr/qualified-key entity-attrs)]]
                  {:name entity-ns
                   :fields (count entity-attrs)
                   :id-key (::attr/qualified-key id-attr)
-                  :id-type (::attr/type id-attr)}))
+                  :id-type (::attr/type id-attr)
+                  :attributes attr-keys}))
           ;; Reference relationships between entities
           :references
           (vec (for [a attrs
@@ -148,6 +150,23 @@
      (defn- get-mount-info []
        {:running (count (mount/running-states))
         :states (vec (sort (mount/running-states)))})
+
+     (defn get-parser
+       "Find and return the parser from mount states.
+        Searches running mount states for one containing 'parser'.
+        Returns the dereferenced parser function ready for use.
+        
+        Usage in REPL:
+        ```clojure
+        (require '[us.whitford.fulcro-radar.api :as radar])
+        (def p (radar/get-parser))
+        (p {} [:radar/overview])
+        ```"
+       []
+       (when-let [parser-state (->> (mount/running-states)
+                                    (filter #(str/includes? % "parser"))
+                                    first)]
+         @(-> parser-state (subs 2) symbol resolve)))
 
      (defn- get-config-info
        "Extract configuration information from mounted config state."
@@ -239,6 +258,12 @@
        [env]
        (let [config (get env config-key {})
              ui-ns (get config :ui-ns 'app.ui.root)
+             ;; Derive app-ns from ui-ns: us.whitford.facade.ui.root -> us.whitford.facade
+             app-ns (when ui-ns
+                      (let [ui-ns-str (str ui-ns)
+                            ui-idx (str/index-of ui-ns-str ".ui")]
+                        (when ui-idx
+                          (symbol (subs ui-ns-str 0 ui-idx)))))
              mount-info (get-mount-info)
              attrs-info (analyze-attributes env)
              entity-counts (count-entities env attrs-info)
@@ -247,6 +272,7 @@
              forms (filter #(= :form (:type %)) ui-components)
              reports (filter #(= :report (:type %)) ui-components)]
          {:radar/mount mount-info
+          :radar/app-ns app-ns
           :radar/entities (:entities attrs-info)
           :radar/entity-counts entity-counts
           :radar/attr-count (:count attrs-info)

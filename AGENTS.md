@@ -6,6 +6,21 @@ There is a test application that uses this library checked out at /Users/mwhitfo
 
 Use a single PLAN.md for planning. Use a single CHANGELOG.md for changes.
 
+## REPL Setup (for consuming apps)
+
+Setup parser once per session (auto-discovers namespace via mount):
+
+```clojure
+(require '[us.whitford.fulcro-radar.api :as radar])
+(def p (radar/get-parser))
+```
+
+Quick status check:
+
+```clojure
+(-> (p {} [:radar/overview]) :radar/overview :radar/summary)
+```
+
 ## Build & Test Commands
 
 - **Run all tests:** `clojure -M:run-tests`
